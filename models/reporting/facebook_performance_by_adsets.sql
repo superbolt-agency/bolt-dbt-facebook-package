@@ -47,6 +47,8 @@
                     |list
                     -%}
 
+{%- set incremental_start = "dateadd(day, -6, date_trunc('year', (select dateadd(day,-9,max(date)) from " ~ ref('facebook_performance_by_adsets_daily') ~ "))::date)" -%}
+
 WITH 
     {% if var('currency') != 'USD' -%}
     currency AS
@@ -75,10 +77,13 @@ WITH
     {%- endif %}
     {% if is_incremental() -%}
     -- Incremental: reprocess from the start of the year containing (max date - 9d).
-    -- Reading whole periods keeps the week/month/quarter/year roll-ups complete;
+    -- Reading whole periods keeps the week/month/quarter/year roll-ups complete. The window starts 6 days
+    -- before Jan 1 so the week that spans New Year is read whole, and the final SELECT only writes rows
+    -- dated on/after that start, so no partial period overwrites a complete one (the week of 2025-12-29
+    -- had been rewritten from Jan 1-4 only on every 2026 run);
     -- data older than the 9-day attribution window does not change. Run with
     -- --full-refresh periodically to refresh adset/campaign names on historical rows.
-    WHERE date >= date_trunc('year', (select dateadd(day,-9,max(date)) from {{ ref('facebook_performance_by_adsets_daily') }}))::date
+    WHERE date >= {{ incremental_start }}
     {%- endif %}
     ),
 
@@ -184,6 +189,7 @@ FROM
     ({% for date_granularity in date_granularity_list -%}
     SELECT *
     FROM performance_{{date_granularity}}
+    {% if is_incremental() -%} WHERE date >= {{ incremental_start }} {%- endif %}
     {% if not loop.last %}UNION ALL
     {% endif %}
 
