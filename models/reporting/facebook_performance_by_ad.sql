@@ -1,7 +1,11 @@
+{#- Incremental delete runs on the ad grain WITHOUT attribution_setting. When Meta switches an ad's
+    attribution setting (e.g. 1d_view_7d_click_1d_ev -> multiple), the rows under the old setting must be
+    replaced, not kept beside the new ones (Evolve spend doubled 2026-11-25..12-01). The unique_key column
+    itself (md5, includes attribution_setting) is unchanged. -#}
 {{ config (
     alias = target.database + '_facebook_performance_by_ad',
     materialized = 'incremental',
-    unique_key = 'unique_key',
+    unique_key = ['date_granularity', 'date', 'ad_id'],
     incremental_strategy = 'delete+insert',
     on_schema_change = 'append_new_columns'
 )}}
@@ -48,6 +52,8 @@
                     |list
                     -%}
 
+{%- set incremental_start = "dateadd(day, -6, date_trunc('year', (select dateadd(day,-9,max(date)) from " ~ ref('facebook_performance_by_ad_daily') ~ "))::date)" -%}
+
 WITH 
     {% if var('currency') != 'USD' -%}
     currency AS
@@ -76,10 +82,13 @@ WITH
     {%- endif %}
     {% if is_incremental() -%}
     -- Incremental: reprocess from the start of the year containing (max date - 9d).
-    -- Reading whole periods keeps the week/month/quarter/year roll-ups complete;
+    -- Reading whole periods keeps the week/month/quarter/year roll-ups complete. The window starts 6 days
+    -- before Jan 1 so the week that spans New Year is read whole, and the final SELECT only writes rows
+    -- dated on/after that start, so no partial period overwrites a complete one (the week of 2025-12-29
+    -- had been rewritten from Jan 1-4 only on every 2026 run);
     -- data older than the 9-day attribution window does not change. Run with
     -- --full-refresh periodically to refresh ad-object names on historical rows.
-    WHERE date >= date_trunc('year', (select dateadd(day,-9,max(date)) from {{ ref('facebook_performance_by_ad_daily') }}))::date
+    WHERE date >= {{ incremental_start }}
     {%- endif %}
     ),
 
@@ -213,6 +222,7 @@ FROM
     ({% for date_granularity in date_granularity_list -%}
     SELECT *
     FROM performance_{{date_granularity}}
+    {% if is_incremental() -%} WHERE date >= {{ incremental_start }} {%- endif %}
     {% if not loop.last %}UNION ALL
     {% endif %}
 
