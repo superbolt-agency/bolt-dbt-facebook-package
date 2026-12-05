@@ -37,9 +37,6 @@ models:
       +schema: facebook_base
       +materialized: table
 
-      ads_previews:
-        +enabled: false
-
     reporting:
       +schema: reporting
       +materialized: table
