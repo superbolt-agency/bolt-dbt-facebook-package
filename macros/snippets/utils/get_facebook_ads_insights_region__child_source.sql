@@ -1,7 +1,8 @@
 {%- macro get_facebook_ads_insights_region__child_source(table_name) -%}
 
 
-{%- set action_types = dbt_utils.get_column_values(source('facebook_raw','ads_insights_'~table_name),'action_type') -%}
+{#- None when the table is empty (no action yet): keep only the key columns. Not default=[]: that would also hide a missing relation. -#}
+{%- set action_types = dbt_utils.get_column_values(source('facebook_raw','ads_insights_'~table_name),'action_type') or [] -%}
 {#- only keep attribution columns Fivetran actually created for this table: the *_values children have no _1_d_view when no view-attributed value ever landed -#}
 {%- set available_columns = adapter.get_columns_in_relation(source('facebook_raw','ads_insights_'~table_name)) | map(attribute='name') | map('lower') | list -%}
 {%- set attributions = ['_1_d_view','_7_d_click'] | select('in', available_columns) | list -%}
@@ -9,7 +10,7 @@
 SELECT 
     date,
     ad_id,
-    _fivetran_id,
+    _fivetran_id{% if action_types %},{% endif %}
     {% for action_type in action_types -%}
     {%- set alias = conversion_alias_config(action_type~table_name.split('action')[1].split('s')[0]) if 'action' in table_name else conversion_alias_config(action_type~table_name.split('conversion')[1].split('s')[0]) -%}
     {%- if alias|length %}

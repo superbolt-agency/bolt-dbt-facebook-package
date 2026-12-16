@@ -207,6 +207,7 @@ WITH
     WHERE updated_time = last_updated_time)
 
 SELECT *,
+    {{- get_facebook_missing_core_measures(stg_fields) }}
     {{ get_facebook_default_campaign_types('campaign_name')}},
     {{ get_facebook_scoring_objects() }},
     md5(
